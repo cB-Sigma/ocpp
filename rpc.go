@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 )
@@ -343,10 +344,19 @@ func (c *Conn) Serve(ctx context.Context, ping time.Duration) error {
 		go c.pingLoop(ctx, ping)
 	}
 	for {
-		_, b, err := c.ws.Read(ctx)
+		typ, b, err := c.ws.Read(ctx)
 		if err != nil {
 			c.shut(err)
 			_ = c.ws.CloseNow()
+			return err
+		}
+		// RFC 6455 clause 8.1: invalid UTF-8 in a text message fails the
+		// connection. The WebSocket library leaves this check to us, and
+		// encoding/json would replace the bad bytes and carry on.
+		if typ == websocket.MessageText && !utf8.Valid(b) {
+			err := errors.New("text message is not valid UTF-8")
+			_ = c.ws.Close(websocket.StatusInvalidFramePayloadData, err.Error())
+			c.shut(err)
 			return err
 		}
 		f, id, perr := parseFrame(b, c.version)

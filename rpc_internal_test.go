@@ -151,6 +151,36 @@ func TestRPCMalformedFrames(t *testing.T) {
 	}
 }
 
+// RFC 6455 clause 8.1: a text message that is not valid UTF-8 fails the
+// connection with status 1007; a valid one is answered.
+func TestRPCInvalidUTF8(t *testing.T) {
+	h := func(_ context.Context, _ string, _ json.RawMessage) (any, error) { return map[string]any{}, nil }
+	for _, tc := range []struct {
+		name string
+		in   string
+	}{
+		{"valid", `[2,"m1","Heartbeat",{"x":"\u00e9 é"}]`},
+		{"invalid", "[2,\"m1\",\"Heartbeat\",{\"x\":\"\xc3\x28\"}]"},
+	} {
+		_, _, ws := pair(t, V16, time.Second, h, nil)
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		if err := ws.Write(ctx, websocket.MessageText, []byte(tc.in)); err != nil {
+			t.Fatal(err)
+		}
+		_, b, err := ws.Read(ctx)
+		cancel()
+		if tc.name == "valid" {
+			if err != nil || !strings.HasPrefix(string(b), `[3,"m1"`) {
+				t.Fatalf("%s: got %s %v, want the Heartbeat's CALLRESULT", tc.name, b, err)
+			}
+			continue
+		}
+		if s := websocket.CloseStatus(err); s != websocket.StatusInvalidFramePayloadData {
+			t.Fatalf("%s: got %s, close status %v (%v), want %v", tc.name, b, s, err, websocket.StatusInvalidFramePayloadData)
+		}
+	}
+}
+
 // Covers: SIG-IPE-2108
 // OCPP 2.x part 4 errata 2026-06 (4.1 to 4.3): a message of an unknown
 // type is ignored, not answered with MessageTypeNotSupported; the next
