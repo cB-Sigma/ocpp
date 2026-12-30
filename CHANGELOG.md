@@ -3,11 +3,18 @@
 All notable changes to this module. Versions follow semantic versioning;
 before v1 the API may change in minor versions.
 
-## v0.2.1 (unreleased)
+## v0.2.1 (2026-12-30)
 
-- `Conn.Close` and a missed pong now end a `Call` that waits for its
-  answer at once. Before, it waited up to 5 s for a silent peer to take
-  part in the closing handshake.
+- A text message that is not valid UTF-8 now fails the connection with
+  status 1007 (RFC 6455 clauses 8.1 and 7.4.1). Before, it was answered.
+  Found and fixed by Bart Van Bos (#1, #2).
+- `csms`: a station that reconnects is served at once. Before, the new
+  connection waited up to 5 s for the closing handshake of the older one
+  when that one had died silently. `OnDisconnect` for the older
+  connection can therefore run after `OnConnect` for the new one.
+- `Conn.Close`, a missed pong and invalid UTF-8 now end a `Call` that
+  waits for its answer at once, also when the peer is silent. Before, it
+  waited up to 5 s.
 
 ## v0.2.0 (2026-10-12)
 

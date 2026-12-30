@@ -17,6 +17,7 @@ import (
 	"github.com/cB-Sigma/ocpp"
 	"github.com/cB-Sigma/ocpp/chargepoint"
 	"github.com/cB-Sigma/ocpp/csms"
+	"github.com/coder/websocket"
 )
 
 func bootAnswer(_ context.Context, st *csms.Station, _ json.RawMessage) (any, error) {
@@ -285,6 +286,51 @@ func TestRolesReconnect(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the older connection was not closed")
 	}
+}
+
+// A station whose old connection died silently is served at once when it
+// reconnects, not after the closing handshake with the dead connection
+// times out.
+func TestRolesReconnectAfterSilentDrop(t *testing.T) {
+	s := csms.New(csms.Config{Timeout: 10 * time.Second})
+	s.Handle("BootNotification", bootAnswer)
+	url := serve(t, s)
+	cfg := chargepoint.Config{URL: url, ID: "MOBILE", Versions: []string{ocpp.V16}, Timeout: 10 * time.Second}
+	dead, _, err := websocket.Dial(t.Context(), url+"/MOBILE", &websocket.DialOptions{Subprotocols: []string{ocpp.V16}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dead.CloseNow() // never read from: as if the network had gone
+	old := waitStation(t, s, "MOBILE")
+
+	c, err := chargepoint.Dial(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.WS.CloseNow()
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if _, err := bootOver(ctx, c.WS); err != nil {
+		t.Fatalf("no answer %v after reconnecting: %v", time.Since(start).Round(time.Millisecond), err)
+	}
+	if now := s.Station("MOBILE"); now == nil || now == old {
+		t.Fatal("the new connection is not the registered one")
+	}
+	select {
+	case <-old.Done():
+	case <-time.After(time.Second):
+		t.Fatal("the older connection was not closed")
+	}
+}
+
+// bootOver sends a 1.6 BootNotification on a bare WebSocket.
+func bootOver(ctx context.Context, ws *websocket.Conn) ([]byte, error) {
+	if err := ws.Write(ctx, websocket.MessageText, []byte(`[2,"b1","BootNotification",{"chargePointVendor":"V","chargePointModel":"M"}]`)); err != nil {
+		return nil, err
+	}
+	_, b, err := ws.Read(ctx)
+	return b, err
 }
 
 func TestBackoffWait(t *testing.T) {
