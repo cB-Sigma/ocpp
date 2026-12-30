@@ -330,8 +330,10 @@ func (c *Conn) Close(reason string) {
 		c.shut(errors.New("closed: " + reason))
 		return
 	}
-	_ = c.ws.Close(websocket.StatusNormalClosure, reason)
+	// First, so that a Call waiting for its answer returns now and not when
+	// the closing handshake with a silent peer times out.
 	c.shut(errors.New("closed: " + reason))
+	_ = c.ws.Close(websocket.StatusNormalClosure, reason)
 }
 
 // Serve reads messages until the connection ends; received CALLs are
@@ -355,8 +357,8 @@ func (c *Conn) Serve(ctx context.Context, ping time.Duration) error {
 		// encoding/json would replace the bad bytes and carry on.
 		if typ == websocket.MessageText && !utf8.Valid(b) {
 			err := errors.New("text message is not valid UTF-8")
-			_ = c.ws.Close(websocket.StatusInvalidFramePayloadData, err.Error())
 			c.shut(err)
+			_ = c.ws.Close(websocket.StatusInvalidFramePayloadData, err.Error())
 			return err
 		}
 		f, id, perr := parseFrame(b, c.version)
@@ -407,6 +409,7 @@ func (c *Conn) pingLoop(ctx context.Context, every time.Duration) {
 			err := c.ws.Ping(pctx)
 			cancel()
 			if err != nil && ctx.Err() == nil {
+				c.shut(errors.New("no pong"))
 				_ = c.ws.Close(websocket.StatusGoingAway, "no pong")
 				return
 			}

@@ -181,6 +181,33 @@ func TestRPCInvalidUTF8(t *testing.T) {
 	}
 }
 
+// A Call that waits for its answer ends when the connection is closed, also
+// when the peer is silent and does not take part in the closing handshake.
+func TestRPCCloseReleasesCall(t *testing.T) {
+	end := map[string]func(*Conn){
+		"close": func(c *Conn) { c.Close("test") },
+		"ping":  func(c *Conn) { c.pingLoop(context.Background(), 50*time.Millisecond) },
+	}
+	for name, f := range end {
+		sc, _, _ := pair(t, V16, 30*time.Second, nil, nil) // the peer never reads
+		ended := make(chan error, 1)
+		go func() {
+			_, err := sc.Call(context.Background(), "Reset", map[string]any{"type": "Soft"})
+			ended <- err
+		}()
+		time.Sleep(50 * time.Millisecond)
+		go f(sc)
+		select {
+		case err := <-ended:
+			if err == nil {
+				t.Fatalf("%s: the Call ended without an error", name)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s: the Call still waits after the connection was closed", name)
+		}
+	}
+}
+
 // Covers: SIG-IPE-2108
 // OCPP 2.x part 4 errata 2026-06 (4.1 to 4.3): a message of an unknown
 // type is ignored, not answered with MessageTypeNotSupported; the next

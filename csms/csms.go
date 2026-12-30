@@ -65,7 +65,9 @@ type Config struct {
 	// certificate whose BootNotification serial number differs from the
 	// certificate's common name (security profile 3).
 	CheckSerial bool
-	// OnConnect and OnDisconnect follow the registry.
+	// OnConnect and OnDisconnect follow the registry. When a station
+	// reconnects, OnDisconnect for its older connection can run after
+	// OnConnect for the new one: compare the *Station, not only the ID.
 	OnConnect    func(st *Station)
 	OnDisconnect func(st *Station, err error)
 	// AcceptOptions are passed to websocket.Accept (Subprotocols is set by
@@ -193,8 +195,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.stations[id] = st
 	s.mu.Unlock()
 	if old != nil {
-		// A station that reconnects replaces its older connection.
-		old.conn.Close("replaced by a newer connection")
+		// A station that reconnects replaces its older connection. Not
+		// waited for: that connection is often dead, and its closing
+		// handshake would keep the new one unserved until it times out.
+		go old.conn.Close("replaced by a newer connection")
 	}
 	if s.cfg.OnConnect != nil {
 		s.cfg.OnConnect(st)
