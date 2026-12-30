@@ -3,6 +3,12 @@
 All notable changes to this module. Versions follow semantic versioning;
 before v1 the API may change in minor versions.
 
+## v0.2.1 (unreleased)
+
+- `Conn.Close` and a missed pong now end a `Call` that waits for its
+  answer at once. Before, it waited up to 5 s for a silent peer to take
+  part in the closing handshake.
+
 ## v0.2.0 (2026-10-12)
 
 Both OCPP roles as library packages, typed 2.1 messages, Plug & Charge
